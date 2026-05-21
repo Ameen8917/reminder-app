@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -8,9 +8,9 @@ import {
   Alert,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import { cancelAllReminders } from "../utils/notifications";
+import { cancelAllReminders, scheduleReminders } from "../utils/notifications";
 import { saveSettings, loadSettings } from "../utils/storage";
-import { TimeSlot } from "../constants/types";
+import { TimeSlot, IntervalMinutes } from "../constants/types";
 import { formatFirstReminder, formatSlotTime } from "../utils/notifications";
 
 export default function ConfirmationScreen() {
@@ -23,10 +23,62 @@ export default function ConfirmationScreen() {
     firstFireTime: string;
   }>();
 
-  const slots: TimeSlot[] = JSON.parse(params.slotsJson ?? "[]");
-  const intervalMinutes = Number(params.intervalMinutes);
+  const [slots, setSlots] = useState<TimeSlot[]>(
+    JSON.parse(params.slotsJson ?? "[]")
+  );
+  const [rescheduling, setRescheduling] = useState(false);
+
+  const intervalMinutes = Number(params.intervalMinutes) as IntervalMinutes;
   const count = Number(params.count);
   const firstFireTime = params.firstFireTime ? new Date(params.firstFireTime) : null;
+
+  // Remove a single slot and reschedule
+  const handleRemoveSlot = (id: string) => {
+    Alert.alert("Remove this slot?", "Reminders for this window will be cancelled.", [
+      { text: "Keep", style: "cancel" },
+      {
+        text: "Remove",
+        style: "destructive",
+        onPress: async () => {
+          const updated = slots.filter((s) => s.id !== id);
+
+          if (updated.length === 0) {
+            // No slots left — cancel everything
+            await cancelAllReminders();
+            const settings = await loadSettings();
+            await saveSettings({ ...settings, slots: [], isActive: false });
+            Alert.alert(
+              "All slots removed",
+              "No reminders scheduled.",
+              [{ text: "OK", onPress: () => router.replace("/") }]
+            );
+            return;
+          }
+
+          setRescheduling(true);
+          try {
+            // Step 1: cancel ALL existing notifications first
+            await cancelAllReminders();
+
+            // Step 2: small delay so Android's alarm scheduler
+            // fully processes the cancellation before we add new ones
+            await new Promise((resolve) => setTimeout(resolve, 500));
+
+            // Step 3: save updated slots
+            const settings = await loadSettings();
+            await saveSettings({ ...settings, slots: updated });
+
+            // Step 4: reschedule only for remaining slots
+            await scheduleReminders(settings.message, updated, intervalMinutes);
+
+            setSlots(updated);
+          } finally {
+            setRescheduling(false);
+          }
+        },
+      },
+    ]);
+  };
 
   const handleCancelAll = () => {
     Alert.alert(
@@ -39,9 +91,8 @@ export default function ConfirmationScreen() {
           style: "destructive",
           onPress: async () => {
             await cancelAllReminders();
-            await loadSettings().then((s) =>
-              saveSettings({ ...s, isActive: false })
-            );
+            const settings = await loadSettings();
+            await saveSettings({ ...settings, isActive: false });
             router.replace("/");
           },
         },
@@ -65,14 +116,24 @@ export default function ConfirmationScreen() {
         <Row label="Interval" value={`Every ${intervalMinutes} minutes`} />
         <Divider />
 
-        {/* Slots */}
+        {/* Slots with individual remove */}
         <View style={styles.row}>
           <Text style={styles.rowLabel}>Time windows</Text>
           <View style={styles.slotsCol}>
             {slots.map((s) => (
-              <Text key={s.id} style={styles.rowValue}>
-                {formatSlotTime(s.startTime)} – {formatSlotTime(s.endTime)}
-              </Text>
+              <View key={s.id} style={styles.slotRow}>
+                <Text style={styles.rowValue}>
+                  {formatSlotTime(s.startTime)} – {formatSlotTime(s.endTime)}
+                </Text>
+                <TouchableOpacity
+                  style={styles.removeSlotBtn}
+                  onPress={() => handleRemoveSlot(s.id)}
+                  disabled={rescheduling}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text style={styles.removeSlotText}>✕</Text>
+                </TouchableOpacity>
+              </View>
             ))}
           </View>
         </View>
@@ -89,9 +150,13 @@ export default function ConfirmationScreen() {
         />
       </View>
 
+      {rescheduling && (
+        <Text style={styles.reschedulingText}>Rescheduling…</Text>
+      )}
+
       <Text style={styles.note}>
-        Reminders repeat every day within your selected windows. Open the app to
-        edit or cancel.
+        Reminders repeat every day within your selected windows. Open the app
+        to edit or cancel.
       </Text>
 
       {/* Actions */}
@@ -185,17 +250,39 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: "#1A1714",
     fontWeight: "600",
-    flex: 2,
     textAlign: "right",
   },
   slotsCol: {
     flex: 2,
     alignItems: "flex-end",
-    gap: 4,
+    gap: 8,
+  },
+  slotRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  removeSlotBtn: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#F0EBE3",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  removeSlotText: {
+    fontSize: 10,
+    color: "#C0392B",
+    fontWeight: "700",
   },
   divider: {
     height: 1,
     backgroundColor: "#F0EBE3",
+  },
+  reschedulingText: {
+    fontSize: 13,
+    color: "#8C7E6E",
+    marginBottom: 8,
   },
   note: {
     fontSize: 13,

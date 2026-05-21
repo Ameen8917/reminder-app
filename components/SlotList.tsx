@@ -16,13 +16,12 @@ interface Props {
   onChange: (slots: TimeSlot[]) => void;
 }
 
-// Hours available to pick (0–23)
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
 function hourLabel(h: number): string {
   const period = h >= 12 ? "PM" : "AM";
   const hour = h % 12 === 0 ? 12 : h % 12;
-  return `${hour}:00 ${period}`;
+  return `${hour} ${period}`;
 }
 
 function toTime24(hour: number): string {
@@ -50,7 +49,7 @@ export default function SlotList({ slots, onChange }: Props) {
   };
 
   const handleSave = () => {
-    if (startHour >= endHour) return; // invalid
+    if (startHour >= endHour) return;
 
     if (editingId) {
       onChange(
@@ -79,7 +78,6 @@ export default function SlotList({ slots, onChange }: Props) {
 
   return (
     <View>
-      {/* Slot list */}
       {slots.map((slot) => (
         <View key={slot.id} style={styles.slotRow}>
           <TouchableOpacity
@@ -102,7 +100,6 @@ export default function SlotList({ slots, onChange }: Props) {
         </View>
       ))}
 
-      {/* Add button */}
       <TouchableOpacity
         style={styles.addBtn}
         onPress={openAddModal}
@@ -111,7 +108,6 @@ export default function SlotList({ slots, onChange }: Props) {
         <Text style={styles.addBtnText}>+ Add time window</Text>
       </TouchableOpacity>
 
-      {/* Modal */}
       <Modal
         visible={modalVisible}
         animationType="slide"
@@ -119,6 +115,7 @@ export default function SlotList({ slots, onChange }: Props) {
         onRequestClose={() => setModalVisible(false)}
       >
         <View style={styles.modal}>
+          {/* Header */}
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>
               {editingId ? "Edit Window" : "Add Time Window"}
@@ -128,63 +125,101 @@ export default function SlotList({ slots, onChange }: Props) {
             </TouchableOpacity>
           </View>
 
-          <Text style={styles.pickerLabel}>Start time</Text>
-          <HourPicker selected={startHour} onSelect={setStartHour} />
-
-          <Text style={styles.pickerLabel}>End time</Text>
-          <HourPicker selected={endHour} onSelect={setEndHour} />
-
-          {isInvalid && (
-            <Text style={styles.errorText}>End time must be after start time</Text>
-          )}
-
-          <TouchableOpacity
-            style={[styles.saveBtn, isInvalid && styles.saveBtnDisabled]}
-            onPress={handleSave}
-            disabled={isInvalid}
-            activeOpacity={0.85}
+          <ScrollView
+            style={styles.scrollArea}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.saveBtnText}>
-              {editingId ? "Update" : "Add Window"}
-            </Text>
-          </TouchableOpacity>
+            {/* Preview */}
+            <View style={styles.previewBox}>
+              <Text style={styles.previewText}>
+                {hourLabel(startHour)} → {hourLabel(endHour)}
+              </Text>
+              {isInvalid && (
+                <Text style={styles.errorText}>End must be after start</Text>
+              )}
+            </View>
+
+            {/* Start time grid */}
+            <Text style={styles.pickerLabel}>Start time</Text>
+            <View style={styles.grid}>
+              {HOURS.map((h) => (
+                <TouchableOpacity
+                  key={h}
+                  style={[
+                    styles.chip,
+                    startHour === h && styles.chipActive,
+                    h >= endHour && styles.chipDisabled,
+                  ]}
+                  onPress={() => setStartHour(h)}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      startHour === h && styles.chipTextActive,
+                      h >= endHour && styles.chipTextDisabled,
+                    ]}
+                  >
+                    {hourLabel(h)}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* End time grid */}
+            <Text style={styles.pickerLabel}>End time</Text>
+            <View style={styles.grid}>
+              {HOURS.map((h) => (
+                <TouchableOpacity
+                  key={h}
+                  style={[
+                    styles.chip,
+                    endHour === h && styles.chipActive,
+                    h <= startHour && styles.chipDisabled,
+                  ]}
+                  onPress={() => {
+                    if (h > startHour) setEndHour(h);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      endHour === h && styles.chipTextActive,
+                      h <= startHour && styles.chipTextDisabled,
+                    ]}
+                  >
+                    {hourLabel(h)}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Extra padding so button is never hidden */}
+            <View style={{ height: 100 }} />
+          </ScrollView>
+
+          {/* Save button pinned to bottom */}
+          <View style={styles.footer}>
+            <TouchableOpacity
+              style={[styles.saveBtn, isInvalid && styles.saveBtnDisabled]}
+              onPress={handleSave}
+              disabled={isInvalid}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.saveBtnText}>
+                {editingId ? "Update" : "Add Window"}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </Modal>
     </View>
   );
 }
 
-function HourPicker({
-  selected,
-  onSelect,
-}: {
-  selected: number;
-  onSelect: (h: number) => void;
-}) {
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={styles.hourScroll}
-      contentContainerStyle={styles.hourScrollContent}
-    >
-      {HOURS.map((h) => (
-        <TouchableOpacity
-          key={h}
-          style={[styles.hourBtn, selected === h && styles.hourBtnActive]}
-          onPress={() => onSelect(h)}
-          activeOpacity={0.7}
-        >
-          <Text
-            style={[styles.hourText, selected === h && styles.hourTextActive]}
-          >
-            {hourLabel(h)}
-          </Text>
-        </TouchableOpacity>
-      ))}
-    </ScrollView>
-  );
-}
+const CHIP_SIZE = 72;
 
 const styles = StyleSheet.create({
   slotRow: {
@@ -246,17 +281,20 @@ const styles = StyleSheet.create({
   modal: {
     flex: 1,
     backgroundColor: "#F8F6F1",
-    paddingHorizontal: 24,
-    paddingTop: 24,
   },
   modalHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 32,
+    paddingHorizontal: 24,
+    paddingTop: Platform.OS === "ios" ? 20 : 24,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E8E2D9",
+    backgroundColor: "#F8F6F1",
   },
   modalTitle: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: "700",
     color: "#1A1714",
   },
@@ -265,53 +303,93 @@ const styles = StyleSheet.create({
     color: "#8C7E6E",
     fontWeight: "500",
   },
+  scrollArea: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 24,
+    paddingTop: 20,
+  },
+
+  // Preview
+  previewBox: {
+    backgroundColor: "#1A1714",
+    borderRadius: 14,
+    paddingVertical: 16,
+    alignItems: "center",
+    marginBottom: 24,
+  },
+  previewText: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    letterSpacing: 0.5,
+  },
+  errorText: {
+    fontSize: 12,
+    color: "#FF6B6B",
+    marginTop: 4,
+    fontWeight: "500",
+  },
+
+  // Grid
   pickerLabel: {
     fontSize: 12,
     fontWeight: "600",
     color: "#8C7E6E",
     textTransform: "uppercase",
     letterSpacing: 1,
-    marginBottom: 10,
+    marginBottom: 12,
   },
-  hourScroll: {
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
     marginBottom: 24,
   },
-  hourScrollContent: {
-    gap: 8,
-    paddingBottom: 4,
-  },
-  hourBtn: {
-    paddingHorizontal: 16,
+  chip: {
+    width: CHIP_SIZE,
     paddingVertical: 10,
-    borderRadius: 20,
+    borderRadius: 10,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
     borderColor: "#E8E2D9",
+    alignItems: "center",
   },
-  hourBtnActive: {
+  chipActive: {
     backgroundColor: "#1A1714",
     borderColor: "#1A1714",
   },
-  hourText: {
-    fontSize: 14,
-    color: "#8C7E6E",
-    fontWeight: "500",
+  chipDisabled: {
+    backgroundColor: "#F5F5F5",
+    borderColor: "#EEEEEE",
   },
-  hourTextActive: {
-    color: "#FFFFFF",
-    fontWeight: "600",
-  },
-  errorText: {
-    color: "#C0392B",
+  chipText: {
     fontSize: 13,
-    marginBottom: 16,
+    fontWeight: "600",
+    color: "#1A1714",
+  },
+  chipTextActive: {
+    color: "#FFFFFF",
+  },
+  chipTextDisabled: {
+    color: "#CCCCCC",
+  },
+
+  // Footer
+  footer: {
+    paddingHorizontal: 24,
+    paddingBottom: Platform.OS === "ios" ? 36 : 24,
+    paddingTop: 12,
+    backgroundColor: "#F8F6F1",
+    borderTopWidth: 1,
+    borderTopColor: "#E8E2D9",
   },
   saveBtn: {
     backgroundColor: "#1A1714",
     borderRadius: 14,
     paddingVertical: 18,
     alignItems: "center",
-    marginTop: 8,
   },
   saveBtnDisabled: {
     opacity: 0.4,

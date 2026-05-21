@@ -1,4 +1,4 @@
-export type IntervalMinutes = 3 | 15 | 30;
+export type IntervalMinutes = 1 | 3 | 15 | 30;
 
 export interface TimeSlot {
   id: string;           // unique id e.g. "slot_1"

@@ -2,7 +2,6 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { TimeSlot, IntervalMinutes } from "../constants/types";
 
-// How notifications appear when the app is in the foreground
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -17,32 +16,35 @@ Notifications.setNotificationHandler({
 
 export async function requestNotificationPermission(): Promise<boolean> {
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
-
   if (existingStatus === "granted") return true;
 
   const { status } = await Notifications.requestPermissionsAsync();
-
   if (status !== "granted") return false;
 
-  // Android: create a notification channel
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("reminders", {
-      name: "Reminders",
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
-      sound: "default",
-    });
-  }
-
+  await setupNotificationChannel();
   return true;
+}
+
+export async function setupNotificationChannel(): Promise<void> {
+  if (Platform.OS !== "android") return;
+
+  await Notifications.setNotificationChannelAsync("reminders", {
+    name: "Reminders",
+    importance: Notifications.AndroidImportance.MAX,
+    vibrationPattern: [0, 400, 200, 400],
+    sound: true,
+    lockscreenVisibility:
+      Notifications.AndroidNotificationVisibility.PUBLIC,
+    bypassDnd: false,
+    enableLights: true,       // flash LED if available
+    lightColor: "#FFFFFF",
+    enableVibrate: true,
+    showBadge: true,
+  });
 }
 
 // ─── Schedule Helpers ─────────────────────────────────────────────────────────
 
-/**
- * Given a slot and interval, returns all Date objects when a notification
- * should fire — for the next `daysAhead` days.
- */
 function generateFireTimes(
   slots: TimeSlot[],
   intervalMinutes: IntervalMinutes,
@@ -59,20 +61,15 @@ function generateFireTimes(
       const [startHour, startMin] = slot.startTime.split(":").map(Number);
       const [endHour, endMin] = slot.endTime.split(":").map(Number);
 
-      // Build start/end as Date objects for this day
       const slotStart = new Date(baseDate);
       slotStart.setHours(startHour, startMin, 0, 0);
 
       const slotEnd = new Date(baseDate);
       slotEnd.setHours(endHour, endMin, 0, 0);
 
-      // Walk through interval steps inside this slot
       let cursor = new Date(slotStart);
       while (cursor <= slotEnd) {
-        // Only schedule future times (skip past ones for today)
-        if (cursor > now) {
-          fireTimes.push(new Date(cursor));
-        }
+        if (cursor > now) fireTimes.push(new Date(cursor));
         cursor = new Date(cursor.getTime() + intervalMinutes * 60 * 1000);
       }
     }
@@ -83,33 +80,33 @@ function generateFireTimes(
 
 // ─── Schedule All Notifications ───────────────────────────────────────────────
 
-/**
- * Cancel all existing reminders and schedule a fresh batch.
- * Returns the number of notifications scheduled and the first fire time.
- */
 export async function scheduleReminders(
   message: string,
   slots: TimeSlot[],
   intervalMinutes: IntervalMinutes
 ): Promise<{ count: number; firstFireTime: Date | null }> {
-  // Cancel everything first
+  // Cancel any remaining scheduled notifications
   await Notifications.cancelAllScheduledNotificationsAsync();
 
-  const fireTimes = generateFireTimes(slots, intervalMinutes, 5);
+  // Ensure channel is set up before scheduling
+  await setupNotificationChannel();
 
-  // Expo allows max 64 scheduled notifications
+  const fireTimes = generateFireTimes(slots, intervalMinutes, 5);
   const capped = fireTimes.slice(0, 64);
 
   for (const fireTime of capped) {
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: "Reminder",
+        title: "🔔 Reminder",
         body: message,
         sound: "default",
+        priority: "max",
+        vibrate: [0, 400, 200, 400],
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: fireTime,
+        channelId: "reminders",
       },
     });
   }
@@ -128,28 +125,22 @@ export async function cancelAllReminders(): Promise<void> {
 
 // ─── Utility ──────────────────────────────────────────────────────────────────
 
-/** Format a Date to a readable time string e.g. "7:00 AM" */
 export function formatTime(date: Date): string {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** Format a Date to a readable date+time string e.g. "Tomorrow at 7:00 AM" */
 export function formatFirstReminder(date: Date): string {
   const now = new Date();
   const isToday = date.toDateString() === now.toDateString();
-
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const isTomorrow = date.toDateString() === tomorrow.toDateString();
-
   const timeStr = formatTime(date);
-
   if (isToday) return `Today at ${timeStr}`;
   if (isTomorrow) return `Tomorrow at ${timeStr}`;
   return `${date.toLocaleDateString([], { weekday: "long" })} at ${timeStr}`;
 }
 
-/** Convert "07:00" (24h) to "7:00 AM" display string */
 export function formatSlotTime(time24: string): string {
   const [h, m] = time24.split(":").map(Number);
   const period = h >= 12 ? "PM" : "AM";

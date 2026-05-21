@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { loadSettings, saveSettings } from "../utils/storage";
-import { scheduleReminders } from "../utils/notifications";
+import { scheduleReminders, cancelAllReminders } from "../utils/notifications";
 import { ReminderSettings, TimeSlot, IntervalMinutes } from "../constants/types";
 import SlotList from "../components/SlotList";
 
@@ -21,19 +21,43 @@ export default function SettingsScreen() {
   const [message, setMessage] = useState("");
   const [interval, setInterval] = useState<IntervalMinutes>(30);
   const [slots, setSlots] = useState<TimeSlot[]>([]);
+  const [isActive, setIsActive] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // Load saved settings on mount
   useEffect(() => {
     loadSettings().then((s) => {
       setMessage(s.message);
       setInterval(s.intervalMinutes);
       setSlots(s.slots);
+      setIsActive(s.isActive);
     });
   }, []);
 
+  const handleStopReminders = () => {
+    Alert.alert(
+      "Stop Reminders",
+      "All scheduled reminders will be cancelled.",
+      [
+        { text: "Keep", style: "cancel" },
+        {
+          text: "Stop",
+          style: "destructive",
+          onPress: async () => {
+            await cancelAllReminders();
+            await saveSettings({
+              message,
+              intervalMinutes: interval,
+              slots,
+              isActive: false,
+            });
+            setIsActive(false);
+          },
+        },
+      ]
+    );
+  };
+
   const handleSchedule = async () => {
-    // Validation
     if (!message.trim()) {
       Alert.alert("Missing Message", "Please enter what you want to be reminded about.");
       return;
@@ -52,17 +76,16 @@ export default function SettingsScreen() {
         isActive: true,
       };
 
-      // Save to storage
       await saveSettings(settings);
 
-      // Schedule notifications and get back summary
       const { count, firstFireTime } = await scheduleReminders(
         settings.message,
         settings.slots,
         settings.intervalMinutes
       );
 
-      // Navigate to confirmation
+      setIsActive(true);
+
       router.push({
         pathname: "/confirmation",
         params: {
@@ -93,6 +116,21 @@ export default function SettingsScreen() {
         <Text style={styles.subtitle}>Set it once, runs every day.</Text>
       </View>
 
+      {/* Active banner — only shown when reminders are running */}
+      {isActive && (
+        <TouchableOpacity
+          style={styles.activeBanner}
+          onPress={handleStopReminders}
+          activeOpacity={0.8}
+        >
+          <View style={styles.activeBannerLeft}>
+            <View style={styles.activeDot} />
+            <Text style={styles.activeBannerText}>Reminders active</Text>
+          </View>
+          <Text style={styles.stopText}>Stop ✕</Text>
+        </TouchableOpacity>
+      )}
+
       {/* Message Input */}
       <Section label="What to remind you">
         <TextInput
@@ -109,7 +147,7 @@ export default function SettingsScreen() {
       {/* Interval Picker */}
       <Section label="How often">
         <View style={styles.intervalRow}>
-          {([3, 15, 30] as IntervalMinutes[]).map((val) => (
+          {([2, 3, 15, 30] as IntervalMinutes[]).map((val) => (
             <TouchableOpacity
               key={val}
               style={[styles.intervalBtn, interval === val && styles.intervalBtnActive]}
@@ -119,7 +157,7 @@ export default function SettingsScreen() {
               <Text
                 style={[styles.intervalText, interval === val && styles.intervalTextActive]}
               >
-                Every {val} min
+                {val} min
               </Text>
             </TouchableOpacity>
           ))}
@@ -173,7 +211,7 @@ const styles = StyleSheet.create({
     paddingTop: Platform.OS === "ios" ? 64 : 48,
   },
   header: {
-    marginBottom: 36,
+    marginBottom: 24,
   },
   title: {
     fontSize: 34,
@@ -186,6 +224,42 @@ const styles = StyleSheet.create({
     color: "#8C7E6E",
     marginTop: 4,
   },
+
+  // Active banner
+  activeBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#E8F5E9",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: "#C8E6C9",
+  },
+  activeBannerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  activeDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#2E7D32",
+  },
+  activeBannerText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#2E7D32",
+  },
+  stopText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#C0392B",
+  },
+
   section: {
     marginBottom: 28,
   },
@@ -209,7 +283,7 @@ const styles = StyleSheet.create({
   },
   intervalRow: {
     flexDirection: "row",
-    gap: 12,
+    gap: 8,
   },
   intervalBtn: {
     flex: 1,
@@ -225,7 +299,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#1A1714",
   },
   intervalText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "600",
     color: "#8C7E6E",
   },
