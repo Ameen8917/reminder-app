@@ -109,7 +109,7 @@ export default function SettingsScreen() {
       {/* Interval Picker */}
       <Section label="How often">
         <View style={styles.intervalRow}>
-          {([15, 30] as IntervalMinutes[]).map((val) => (
+          {([3, 15, 30] as IntervalMinutes[]).map((val) => (
             <TouchableOpacity
               key={val}
               style={[styles.intervalBtn, interval === val && styles.intervalBtnActive]}
