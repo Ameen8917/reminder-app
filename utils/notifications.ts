@@ -147,3 +147,8 @@ export function formatSlotTime(time24: string): string {
   const hour = h % 12 === 0 ? 12 : h % 12;
   return `${hour}:${m.toString().padStart(2, "0")} ${period}`;
 }
+
+export async function getScheduledCount(): Promise<number> {
+  const all = await Notifications.getAllScheduledNotificationsAsync();
+  return all.length;
+}
